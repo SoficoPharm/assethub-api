@@ -64,6 +64,8 @@ public class DevicesController : ControllerBase
                 headphoneSerial = device.HeadphoneSerial,
                 simCarrier = device.SimCarrier,
                 phoneNumber = device.PhoneNumber,
+                simPlanId = device.SimPlanId,
+                simPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
                 status = device.Status,
                 notes = device.Notes,
                 internalNotes = device.InternalNotes,
@@ -113,6 +115,8 @@ public class DevicesController : ControllerBase
                 headphoneSerial = device.HeadphoneSerial,
                 simCarrier = device.SimCarrier,
                 phoneNumber = device.PhoneNumber,
+                simPlanId = device.SimPlanId,
+                simPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
                 imageUrl = device.ImageUrl
             })
             .ToListAsync();
@@ -126,6 +130,7 @@ public class DevicesController : ControllerBase
         var device = await _context.Devices
             .AsNoTracking()
             .Include(x => x.AssignedUser)
+            .Include(x => x.SimPlan)
             .FirstOrDefaultAsync(x => x.DeviceCode == code);
 
         if (device == null)
@@ -160,6 +165,8 @@ public class DevicesController : ControllerBase
             headphoneSerial = device.HeadphoneSerial,
             simCarrier = device.SimCarrier,
             phoneNumber = device.PhoneNumber,
+            simPlanId = device.SimPlanId,
+            simPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
             status = device.Status,
             notes = device.Notes,
             internalNotes = device.InternalNotes,
@@ -202,7 +209,8 @@ public class DevicesController : ControllerBase
     [RequestSizeLimit(25_000_000)]
     public async Task<IActionResult> CreateDevice([FromForm] CreateDeviceRequest request)
     {
-        var fieldError = ValidateDevice(request, out var values);
+        var fieldError = ValidateDevice(request, out var values)
+                         ?? await ValidateSimPlanAsync(request, values, currentPlanId: null);
         if (fieldError != null)
             return BadRequest(new { message = fieldError });
 
@@ -258,7 +266,8 @@ public class DevicesController : ControllerBase
         if (device == null)
             return NotFound(new { message = "Device not found" });
 
-        var fieldError = ValidateDevice(request, out var values);
+        var fieldError = ValidateDevice(request, out var values)
+                         ?? await ValidateSimPlanAsync(request, values, currentPlanId: device.SimPlanId);
         if (fieldError != null)
             return BadRequest(new { message = fieldError });
 
@@ -358,6 +367,7 @@ public class DevicesController : ControllerBase
         public string? Imei { get; set; }
         public string? SimCarrier { get; set; }
         public string? PhoneNumber { get; set; }
+        public int? SimPlanId { get; set; }
         public decimal? ScreenSizeInches { get; set; }
         public string? PrinterSerial { get; set; }
         public string? ScannerSerial { get; set; }
@@ -372,8 +382,9 @@ public class DevicesController : ControllerBase
     /// Field rules shared by create and update. Returns an error message, or null when valid.
     /// - Device Name is required, except for a SIM Line, where it defaults to "{Carrier} - {PhoneNumber}".
     /// - Device Type is required.
-    /// - SIM Line: Carrier (Vodafone, Orange, Etisalat, WE) and an Egyptian mobile number are required.
-    ///   It has no serial, IMEI, hardware, screen or accessories; those are stored empty.
+    /// - SIM Line: Carrier (Vodafone, Orange, Etisalat, WE) and an Egyptian mobile number are required;
+    ///   the SIM serial is optional. It has no IMEI, hardware, screen or accessories; those are stored
+    ///   empty. Its plan is checked by <see cref="ValidateSimPlanAsync"/>.
     /// - Mobile: Brand, Model and a 15-digit IMEI are required.
     /// - Serial Number is required except for Bag, SIM Line and Mobile.
     /// - Laptop and Desktop need RAM, Storage and CPU; "N/A" does not count as filled for them.
@@ -414,6 +425,8 @@ public class DevicesController : ControllerBase
 
             values.SimCarrier = carrier;
             values.PhoneNumber = phoneNumber;
+            // Optional SIM serial: same column, normalization and unique index as other serials.
+            values.Serial = SerialNumbers.Normalize(request.SerialNumber);
             values.DeviceName = string.IsNullOrWhiteSpace(request.DeviceName)
                 ? $"{carrier} - {phoneNumber}"
                 : request.DeviceName.Trim();
@@ -475,6 +488,30 @@ public class DevicesController : ControllerBase
         return null;
     }
 
+    /// <summary>
+    /// The SIM plan of a validated request. Only a SIM Line has one (for other types it is
+    /// cleared). The plan must belong to the SIM's carrier and be active, except that a SIM
+    /// may keep the (now inactive) plan it already has. Returns an error message or null.
+    /// </summary>
+    private async Task<string?> ValidateSimPlanAsync(CreateDeviceRequest request, DeviceValues values, int? currentPlanId)
+    {
+        if (!values.IsSimLine || request.SimPlanId == null)
+            return null;
+
+        var plan = await _context.SimPlans.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.SimPlanId);
+        if (plan == null)
+            return "SIM plan not found";
+
+        if (plan.Carrier != values.SimCarrier)
+            return $"Plan {plan.Name} is not a {values.SimCarrier} plan";
+
+        if (!plan.IsActive && plan.Id != currentPlanId)
+            return $"Plan {plan.Name} is inactive and can't be chosen";
+
+        values.SimPlanId = plan.Id;
+        return null;
+    }
+
     /// <summary>Trimmed serial while the accessory is checked; otherwise (or when empty) null.</summary>
     private static string? AccessorySerial(bool isChecked, string? serial) =>
         isChecked && !string.IsNullOrWhiteSpace(serial) ? serial.Trim() : null;
@@ -491,6 +528,7 @@ public class DevicesController : ControllerBase
         device.ImeiSerial = values.Imei;
         device.SimCarrier = values.SimCarrier;
         device.PhoneNumber = values.PhoneNumber;
+        device.SimPlanId = values.SimPlanId;
 
         device.Brand = simLine ? "" : request.Brand?.Trim() ?? "";
         device.Model = simLine ? "" : request.Model?.Trim() ?? "";

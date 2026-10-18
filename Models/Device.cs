@@ -37,6 +37,9 @@ public class Device
     public string? SimCarrier { get; set; }
     /// <summary>SIM Line only: Egyptian mobile number, digits only (e.g. 01012345678). Unique.</summary>
     public string? PhoneNumber { get; set; }
+    /// <summary>SIM Line only: a plan of the same carrier. Null for every other type.</summary>
+    public int? SimPlanId { get; set; }
+    public SimPlan? SimPlan { get; set; }
 
     public string Status { get; set; } = DeviceStatuses.Available;
     public string Notes { get; set; } = string.Empty;
