@@ -351,8 +351,14 @@ public class DevicesController : ControllerBase
     /// <summary>Device types (case-insensitive) that must have RAM, Storage and CPU.</summary>
     private static readonly string[] TypesRequiringHardware = { "Laptop", "Desktop" };
 
-    /// <summary>Device types (case-insensitive) that may be saved without a serial number. A Mobile has an IMEI instead.</summary>
-    private static readonly string[] TypesWithoutSerial = { "Bag", DeviceIdentifiers.SimLineType, DeviceIdentifiers.MobileType };
+    /// <summary>
+    /// Device types (case-insensitive) that may be saved without a serial number. A Mobile and a
+    /// USB Modem have an IMEI instead; a SIM Line's and a USB Flash's serial are optional.
+    /// </summary>
+    private static readonly string[] TypesWithoutSerial =
+    {
+        "Bag", DeviceIdentifiers.SimLineType, DeviceIdentifiers.MobileType, DeviceIdentifiers.UsbFlashType, DeviceIdentifiers.UsbModemType
+    };
 
     public const decimal MinScreenSizeInches = 7m;
     public const decimal MaxScreenSizeInches = 100m;
@@ -363,6 +369,8 @@ public class DevicesController : ControllerBase
         public string DeviceName { get; set; } = "";
         public string DeviceType { get; set; } = "";
         public bool IsSimLine { get; set; }
+        /// <summary>SIM Line or USB Modem: keeps carrier, phone number and plan; has no hardware or accessories.</summary>
+        public bool HasSim { get; set; }
         public string? Serial { get; set; }
         public string? Imei { get; set; }
         public string? SimCarrier { get; set; }
@@ -380,13 +388,17 @@ public class DevicesController : ControllerBase
 
     /// <summary>
     /// Field rules shared by create and update. Returns an error message, or null when valid.
-    /// - Device Name is required, except for a SIM Line, where it defaults to "{Carrier} - {PhoneNumber}".
-    /// - Device Type is required.
-    /// - SIM Line: Carrier (Vodafone, Orange, Etisalat, WE) and an Egyptian mobile number are required;
-    ///   the SIM serial is optional. It has no IMEI, hardware, screen or accessories; those are stored
-    ///   empty. Its plan is checked by <see cref="ValidateSimPlanAsync"/>.
-    /// - Mobile: Brand, Model and a 15-digit IMEI are required.
-    /// - Serial Number is required except for Bag, SIM Line and Mobile.
+    /// - Device Type is required. Device Name is required, except where it is generated:
+    ///   SIM Line "{Carrier} - {PhoneNumber}", USB Modem "{Carrier} Modem - {PhoneNumber}",
+    ///   USB Flash "{Brand} {Capacity} Flash".
+    /// - SIM Line and USB Modem: Carrier (Vodafone, Orange, Etisalat, WE) and an Egyptian mobile
+    ///   number are required; the SIM serial is optional; the plan is checked by
+    ///   <see cref="ValidateSimPlanAsync"/>. They have no hardware, screen or accessories (stored
+    ///   empty). Every other type has no carrier, number or plan.
+    /// - IMEI: required, 15 digits, for Mobile and USB Modem; optional but 15 digits for Tablet;
+    ///   a SIM Line has none.
+    /// - Mobile and Tablet: Brand and Model are required. USB Flash: Brand and Capacity (Storage).
+    /// - Serial Number is required except for Bag, SIM Line, Mobile, USB Flash and USB Modem.
     /// - Laptop and Desktop need RAM, Storage and CPU; "N/A" does not count as filled for them.
     /// - Screen size, when given, is 7–100 inches with at most one decimal.
     /// - An accessory serial is kept only while its accessory is checked.
@@ -397,8 +409,12 @@ public class DevicesController : ControllerBase
 
         var type = request.DeviceType?.Trim() ?? "";
         var isSimLine = DeviceIdentifiers.IsSimLine(type);
+        var isUsbModem = DeviceIdentifiers.IsUsbModem(type);
+        var isUsbFlash = DeviceIdentifiers.IsUsbFlash(type);
+        var hasSim = isSimLine || isUsbModem;
+        var name = request.DeviceName?.Trim() ?? "";
 
-        if (string.IsNullOrWhiteSpace(request.DeviceName) && !isSimLine)
+        if (name.Length == 0 && !hasSim && !isUsbFlash)
             return "Device name is required";
 
         if (type.Length == 0)
@@ -406,11 +422,23 @@ public class DevicesController : ControllerBase
 
         values.DeviceType = type;
         values.IsSimLine = isSimLine;
+        values.HasSim = hasSim;
+        values.Serial = SerialNumbers.Normalize(request.SerialNumber);
+        // A SIM Line has no IMEI.
+        values.Imei = isSimLine ? null : DeviceIdentifiers.NormalizeImei(request.ImeiSerial);
 
-        if (isSimLine)
+        // Messages name the type as listed (e.g. "USB Modem"), whatever casing was sent.
+        var typeName = isSimLine ? DeviceIdentifiers.SimLineType
+            : isUsbModem ? DeviceIdentifiers.UsbModemType
+            : isUsbFlash ? DeviceIdentifiers.UsbFlashType
+            : DeviceIdentifiers.IsMobile(type) ? DeviceIdentifiers.MobileType
+            : DeviceIdentifiers.IsTablet(type) ? DeviceIdentifiers.TabletType
+            : type;
+
+        if (hasSim)
         {
             if (string.IsNullOrWhiteSpace(request.SimCarrier))
-                return "Carrier is required for SIM Line devices";
+                return $"Carrier is required for {typeName} devices";
 
             var carrier = DeviceIdentifiers.CanonicalCarrier(request.SimCarrier);
             if (carrier == null)
@@ -418,46 +446,54 @@ public class DevicesController : ControllerBase
 
             var phoneNumber = DeviceIdentifiers.NormalizePhoneNumber(request.PhoneNumber);
             if (phoneNumber == null)
-                return "Phone number is required for SIM Line devices";
+                return $"Phone number is required for {typeName} devices";
 
             if (!DeviceIdentifiers.IsValidEgyptianMobile(phoneNumber))
                 return "Phone number must be a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015";
 
             values.SimCarrier = carrier;
             values.PhoneNumber = phoneNumber;
-            // Optional SIM serial: same column, normalization and unique index as other serials.
-            values.Serial = SerialNumbers.Normalize(request.SerialNumber);
-            values.DeviceName = string.IsNullOrWhiteSpace(request.DeviceName)
-                ? $"{carrier} - {phoneNumber}"
-                : request.DeviceName.Trim();
-            return null;
         }
 
-        values.DeviceName = request.DeviceName!.Trim();
-        values.Imei = DeviceIdentifiers.NormalizeImei(request.ImeiSerial);
-        values.Serial = SerialNumbers.Normalize(request.SerialNumber);
-
-        if (DeviceIdentifiers.IsMobile(type))
+        if (DeviceIdentifiers.IsMobile(type) || DeviceIdentifiers.IsTablet(type))
         {
             if (IsMissing(request.Brand))
-                return "Brand is required for Mobile devices";
+                return $"Brand is required for {typeName} devices";
 
             if (IsMissing(request.Model))
-                return "Model is required for Mobile devices";
-
-            if (values.Imei == null)
-                return "IMEI is required for Mobile devices";
-
-            if (!DeviceIdentifiers.IsValidImei(values.Imei))
-                return "IMEI must be exactly 15 digits";
+                return $"Model is required for {typeName} devices";
         }
-        else if (values.Imei?.Length > DeviceIdentifiers.ImeiMaxLength)
+
+        if (isUsbFlash)
         {
-            return $"IMEI can be at most {DeviceIdentifiers.ImeiMaxLength} characters";
+            if (IsMissing(request.Brand))
+                return "Brand is required for USB Flash devices";
+
+            if (IsMissing(request.Storage))
+                return "Capacity is required for USB Flash devices";
         }
+
+        var imeiRequired = DeviceIdentifiers.IsMobile(type) || isUsbModem;
+        if (imeiRequired && values.Imei == null)
+            return $"IMEI is required for {typeName} devices";
+
+        if ((imeiRequired || DeviceIdentifiers.IsTablet(type)) && values.Imei != null && !DeviceIdentifiers.IsValidImei(values.Imei))
+            return "IMEI must be exactly 15 digits";
+
+        if (values.Imei?.Length > DeviceIdentifiers.ImeiMaxLength)
+            return $"IMEI can be at most {DeviceIdentifiers.ImeiMaxLength} characters";
 
         if (!TypesWithoutSerial.Contains(type, StringComparer.OrdinalIgnoreCase) && values.Serial == null)
             return $"Serial number is required for {type} devices";
+
+        values.DeviceName = name.Length > 0 ? name
+            : isSimLine ? $"{values.SimCarrier} - {values.PhoneNumber}"
+            : isUsbModem ? $"{values.SimCarrier} Modem - {values.PhoneNumber}"
+            : $"{request.Brand!.Trim()} {request.Storage!.Trim()} Flash";
+
+        // SIM Lines and USB Modems have no hardware, screen or accessories.
+        if (hasSim)
+            return null;
 
         if (TypesRequiringHardware.Contains(type, StringComparer.OrdinalIgnoreCase))
         {
@@ -489,13 +525,13 @@ public class DevicesController : ControllerBase
     }
 
     /// <summary>
-    /// The SIM plan of a validated request. Only a SIM Line has one (for other types it is
-    /// cleared). The plan must belong to the SIM's carrier and be active, except that a SIM
-    /// may keep the (now inactive) plan it already has. Returns an error message or null.
+    /// The SIM plan of a validated request. Only a SIM Line or USB Modem has one (for other types
+    /// it is cleared). The plan must belong to the device's carrier and be active, except that a
+    /// device may keep the (now inactive) plan it already has. Returns an error message or null.
     /// </summary>
     private async Task<string?> ValidateSimPlanAsync(CreateDeviceRequest request, DeviceValues values, int? currentPlanId)
     {
-        if (!values.IsSimLine || request.SimPlanId == null)
+        if (!values.HasSim || request.SimPlanId == null)
             return null;
 
         var plan = await _context.SimPlans.AsNoTracking().FirstOrDefaultAsync(x => x.Id == request.SimPlanId);
@@ -520,6 +556,8 @@ public class DevicesController : ControllerBase
     private static void ApplyFields(Device device, CreateDeviceRequest request, DeviceValues values)
     {
         var simLine = values.IsSimLine;
+        // SIM Lines and USB Modems have no hardware, screen or accessories.
+        var noHardware = values.HasSim;
 
         device.DeviceName = values.DeviceName;
         device.DeviceType = values.DeviceType;
@@ -532,18 +570,18 @@ public class DevicesController : ControllerBase
 
         device.Brand = simLine ? "" : request.Brand?.Trim() ?? "";
         device.Model = simLine ? "" : request.Model?.Trim() ?? "";
-        device.Ram = simLine ? "" : request.Ram?.Trim() ?? "";
-        device.Storage = simLine ? "" : request.Storage?.Trim() ?? "";
-        device.Storage1 = simLine ? null : request.Storage1?.Trim();
-        device.Storage2 = simLine ? null : request.Storage2?.Trim();
-        device.Cpu = simLine ? null : request.Cpu?.Trim();
-        device.Gpu = simLine ? null : request.Gpu?.Trim();
-        device.Screens = simLine ? null : request.Screens;
+        device.Ram = noHardware ? "" : request.Ram?.Trim() ?? "";
+        device.Storage = noHardware ? "" : request.Storage?.Trim() ?? "";
+        device.Storage1 = noHardware ? null : request.Storage1?.Trim();
+        device.Storage2 = noHardware ? null : request.Storage2?.Trim();
+        device.Cpu = noHardware ? null : request.Cpu?.Trim();
+        device.Gpu = noHardware ? null : request.Gpu?.Trim();
+        device.Screens = noHardware ? null : request.Screens;
         device.ScreenSizeInches = values.ScreenSizeInches;
 
-        device.Printer = !simLine && request.Printer;
-        device.Scanner = !simLine && request.Scanner;
-        device.Headphone = !simLine && request.Headphone;
+        device.Printer = !noHardware && request.Printer;
+        device.Scanner = !noHardware && request.Scanner;
+        device.Headphone = !noHardware && request.Headphone;
         device.PrinterSerial = values.PrinterSerial;
         device.ScannerSerial = values.ScannerSerial;
         device.HeadphoneSerial = values.HeadphoneSerial;
