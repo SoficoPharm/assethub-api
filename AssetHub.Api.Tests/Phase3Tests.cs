@@ -113,7 +113,7 @@ public class RequiredDeviceFieldsTests
 
     [Theory]
     [InlineData("Laptop")]
-    [InlineData("Mobile")]
+    [InlineData("Tablet")]
     [InlineData("Printer")]
     public async Task Create_WithoutSerial_Returns400_ForTypesThatNeedOne(string type)
     {
@@ -128,9 +128,7 @@ public class RequiredDeviceFieldsTests
     [Theory]
     [InlineData("Bag")]
     [InlineData("bag")]
-    [InlineData("SIM Line")]
-    [InlineData(" sim line ")]
-    public async Task Create_WithoutSerial_IsAccepted_ForBagAndSimLine(string type)
+    public async Task Create_WithoutSerial_IsAccepted_ForBag(string type)
     {
         var client = await _factory.CreateClientAsync();
 
@@ -158,7 +156,7 @@ public class RequiredDeviceFieldsTests
     {
         var client = await _factory.CreateClientAsync();
 
-        var response = await client.PostAsync("/api/Devices", TestApi.DeviceForm("Mobile", ram: "N/A", storage: "N/A", cpu: "N/A"));
+        var response = await client.PostAsync("/api/Devices", TestApi.DeviceForm("Tablet", ram: "N/A", storage: "N/A", cpu: "N/A"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -170,16 +168,16 @@ public class RequiredDeviceFieldsTests
         var code = "OLD-" + Guid.NewGuid().ToString("N")[..8];
         await using (var db = _factory.CreateDbContext())
         {
-            db.Devices.Add(new Device { DeviceCode = code, DeviceName = "Old phone", DeviceType = "Mobile", SerialNumber = null });
+            db.Devices.Add(new Device { DeviceCode = code, DeviceName = "Old tablet", DeviceType = "Tablet", SerialNumber = null });
             await db.SaveChangesAsync();
         }
 
         var client = await _factory.CreateClientAsync();
-        var withoutSerial = await client.PutAsync($"/api/Devices/by-code/{code}", TestApi.DeviceForm("Mobile", serial: ""));
-        var withSerial = await client.PutAsync($"/api/Devices/by-code/{code}", TestApi.DeviceForm("Mobile"));
+        var withoutSerial = await client.PutAsync($"/api/Devices/by-code/{code}", TestApi.DeviceForm("Tablet", serial: ""));
+        var withSerial = await client.PutAsync($"/api/Devices/by-code/{code}", TestApi.DeviceForm("Tablet"));
 
         Assert.Equal(HttpStatusCode.BadRequest, withoutSerial.StatusCode);
-        Assert.Equal("Serial number is required for Mobile devices", await TestApi.MessageAsync(withoutSerial));
+        Assert.Equal("Serial number is required for Tablet devices", await TestApi.MessageAsync(withoutSerial));
         Assert.Equal(HttpStatusCode.OK, withSerial.StatusCode);
     }
 }

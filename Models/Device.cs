@@ -27,6 +27,16 @@ public class Device
     public decimal? ScreenSizeInches { get; set; }
     public bool Printer { get; set; } = false;
     public bool Scanner { get; set; } = false;
+    public bool Headphone { get; set; } = false;
+    /// <summary>Serial of the accessory; null when the accessory is not checked.</summary>
+    public string? PrinterSerial { get; set; }
+    public string? ScannerSerial { get; set; }
+    public string? HeadphoneSerial { get; set; }
+
+    /// <summary>SIM Line only: one of DeviceIdentifiers.SimCarriers.</summary>
+    public string? SimCarrier { get; set; }
+    /// <summary>SIM Line only: Egyptian mobile number, digits only (e.g. 01012345678). Unique.</summary>
+    public string? PhoneNumber { get; set; }
 
     public string Status { get; set; } = DeviceStatuses.Available;
     public string Notes { get; set; } = string.Empty;

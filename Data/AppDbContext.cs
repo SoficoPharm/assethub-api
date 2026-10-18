@@ -37,6 +37,32 @@ public class AppDbContext : DbContext
             .Property(x => x.ScreenSizeInches)
             .HasPrecision(4, 1);
 
+        // IMEI (stored without whitespace) and SIM phone number (digits only) are unique when set.
+        modelBuilder.Entity<Device>()
+            .Property(x => x.ImeiSerial)
+            .HasMaxLength(DeviceIdentifiers.ImeiMaxLength);
+
+        modelBuilder.Entity<Device>()
+            .HasIndex(x => x.ImeiSerial)
+            .IsUnique()
+            .HasDatabaseName(DeviceIdentifiers.ImeiIndexName)
+            .HasFilter("[ImeiSerial] IS NOT NULL");
+
+        modelBuilder.Entity<Device>()
+            .Property(x => x.PhoneNumber)
+            .HasMaxLength(20);
+
+        modelBuilder.Entity<Device>()
+            .HasIndex(x => x.PhoneNumber)
+            .IsUnique()
+            .HasDatabaseName(DeviceIdentifiers.PhoneNumberIndexName)
+            .HasFilter("[PhoneNumber] IS NOT NULL");
+
+        modelBuilder.Entity<Device>().Property(x => x.SimCarrier).HasMaxLength(50);
+        modelBuilder.Entity<Device>().Property(x => x.PrinterSerial).HasMaxLength(DeviceIdentifiers.AccessorySerialMaxLength);
+        modelBuilder.Entity<Device>().Property(x => x.ScannerSerial).HasMaxLength(DeviceIdentifiers.AccessorySerialMaxLength);
+        modelBuilder.Entity<Device>().Property(x => x.HeadphoneSerial).HasMaxLength(DeviceIdentifiers.AccessorySerialMaxLength);
+
         modelBuilder.Entity<SystemUser>()
             .HasIndex(x => x.UserName)
             .IsUnique();
