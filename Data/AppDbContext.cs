@@ -19,6 +19,7 @@ public class AppDbContext : DbContext
     public DbSet<Department> Departments { get; set; }
     public DbSet<DeviceType> DeviceTypes { get; set; }
     public DbSet<SystemUser> SystemUsers { get; set; }
+    public DbSet<SimPlan> SimPlans => Set<SimPlan>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Device>()
@@ -62,6 +63,26 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Device>().Property(x => x.PrinterSerial).HasMaxLength(DeviceIdentifiers.AccessorySerialMaxLength);
         modelBuilder.Entity<Device>().Property(x => x.ScannerSerial).HasMaxLength(DeviceIdentifiers.AccessorySerialMaxLength);
         modelBuilder.Entity<Device>().Property(x => x.HeadphoneSerial).HasMaxLength(DeviceIdentifiers.AccessorySerialMaxLength);
+
+        // SIM plans: name unique per carrier (the database collation is case-insensitive,
+        // and the API checks ignoring case too).
+        modelBuilder.Entity<SimPlan>(plan =>
+        {
+            plan.Property(x => x.Name).HasMaxLength(100);
+            plan.Property(x => x.Carrier).HasMaxLength(50);
+            plan.Property(x => x.PlanType).HasMaxLength(20);
+            plan.Property(x => x.Details).HasMaxLength(1000);
+            // DB default 1; true is the "not set" value, so an explicit false is still written.
+            plan.Property(x => x.IsActive).HasDefaultValue(true).HasSentinel(true);
+            plan.HasIndex(x => new { x.Carrier, x.Name }).IsUnique();
+        });
+
+        // A plan in use can't be deleted (the API answers 409 first; the FK is the backstop).
+        modelBuilder.Entity<Device>()
+            .HasOne(x => x.SimPlan)
+            .WithMany()
+            .HasForeignKey(x => x.SimPlanId)
+            .OnDelete(DeleteBehavior.NoAction);
 
         modelBuilder.Entity<SystemUser>()
             .HasIndex(x => x.UserName)

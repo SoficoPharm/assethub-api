@@ -22,8 +22,21 @@ public static partial class DeviceIdentifiers
 
     public static readonly string[] SimCarriers = { "Vodafone", "Orange", "Etisalat", "WE" };
 
-    public static bool IsSimLine(string? type) => string.Equals(type?.Trim(), SimLineType, StringComparison.OrdinalIgnoreCase);
-    public static bool IsMobile(string? type) => string.Equals(type?.Trim(), MobileType, StringComparison.OrdinalIgnoreCase);
+    public const string TabletType = "Tablet";
+    public const string UsbFlashType = "USB Flash";
+    /// <summary>A 4G internet flash with a SIM inside: it has an IMEI and the SIM Line fields.</summary>
+    public const string UsbModemType = "USB Modem";
+
+    public static bool IsSimLine(string? type) => IsType(type, SimLineType);
+    public static bool IsMobile(string? type) => IsType(type, MobileType);
+    public static bool IsTablet(string? type) => IsType(type, TabletType);
+    public static bool IsUsbFlash(string? type) => IsType(type, UsbFlashType);
+    public static bool IsUsbModem(string? type) => IsType(type, UsbModemType);
+
+    /// <summary>Types that hold a SIM: they keep a carrier, phone number and plan; every other type has none.</summary>
+    public static bool HasSim(string? type) => IsSimLine(type) || IsUsbModem(type);
+
+    private static bool IsType(string? type, string name) => string.Equals(type?.Trim(), name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The carrier as listed in <see cref="SimCarriers"/> (any casing accepted), or null if not one of them.</summary>
     public static string? CanonicalCarrier(string? carrier) =>

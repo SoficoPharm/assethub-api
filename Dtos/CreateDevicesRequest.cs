@@ -38,6 +38,8 @@ public class CreateDeviceRequest
     public string? SimCarrier { get; set; }
     /// <summary>SIM Line only. Spaces and dashes are removed before validation.</summary>
     public string? PhoneNumber { get; set; }
+    /// <summary>SIM Line only; ignored for other types.</summary>
+    public int? SimPlanId { get; set; }
 
     public string? Status { get; set; }
     public string? Notes { get; set; }

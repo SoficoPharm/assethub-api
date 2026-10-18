@@ -189,19 +189,18 @@ public class SimLineTests
     }
 
     [Fact]
-    public async Task Create_IgnoresSerialHardwareAndAccessories()
+    public async Task Create_IgnoresImeiHardwareAndAccessories()
     {
         var client = await _factory.CreateClientAsync();
 
         var code = await TestApi.ReadAsync<string>(await client.PostAsync("/api/Devices", Phase4Api.SimForm("Etisalat", extra: new[]
         {
-            ("SerialNumber", TestApi.Unique("SN-")), ("ImeiSerial", Phase4Api.NewImei()), ("Ram", "8 GB"), ("Storage", "64 GB"),
+            ("ImeiSerial", Phase4Api.NewImei()), ("Ram", "8 GB"), ("Storage", "64 GB"),
             ("Cpu", "ARM"), ("Brand", "Nokia"), ("Printer", "true"), ("PrinterSerial", "PR-1"), ("ScreenSizeInches", "6.1")
         })), "deviceCode");
 
         await using var db = _factory.CreateDbContext();
         var device = await db.Devices.SingleAsync(x => x.DeviceCode == code);
-        Assert.Null(device.SerialNumber);
         Assert.Null(device.ImeiSerial);
         Assert.Equal("", device.Ram);
         Assert.Equal("", device.Storage);

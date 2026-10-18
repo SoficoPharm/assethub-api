@@ -244,6 +244,9 @@ namespace AssetHub.Api.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<int?>("SimPlanId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -280,7 +283,52 @@ namespace AssetHub.Api.Migrations
                         .HasDatabaseName("IX_Devices_SerialNumber")
                         .HasFilter("[SerialNumber] IS NOT NULL");
 
+                    b.HasIndex("SimPlanId");
+
                     b.ToTable("Devices");
+                });
+
+            modelBuilder.Entity("AssetHub.Api.Models.SimPlan", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Carrier")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PlanType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Carrier", "Name")
+                        .IsUnique();
+
+                    b.ToTable("SimPlans");
                 });
 
             modelBuilder.Entity("AssetHub.Api.Models.SystemUser", b =>
@@ -402,7 +450,14 @@ namespace AssetHub.Api.Migrations
                         .WithMany()
                         .HasForeignKey("AssignedUserId");
 
+                    b.HasOne("AssetHub.Api.Models.SimPlan", "SimPlan")
+                        .WithMany()
+                        .HasForeignKey("SimPlanId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("AssignedUser");
+
+                    b.Navigation("SimPlan");
                 });
 #pragma warning restore 612, 618
         }
