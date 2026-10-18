@@ -179,11 +179,19 @@ namespace AssetHub.Api.Migrations
                     b.Property<string>("Gpu")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("Headphone")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("HeadphoneSerial")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("ImageUrl")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("ImeiSerial")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("InternalNotes")
                         .HasColumnType("nvarchar(max)");
@@ -196,6 +204,10 @@ namespace AssetHub.Api.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<string>("Platform")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -203,12 +215,20 @@ namespace AssetHub.Api.Migrations
                     b.Property<bool>("Printer")
                         .HasColumnType("bit");
 
+                    b.Property<string>("PrinterSerial")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Ram")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("Scanner")
                         .HasColumnType("bit");
+
+                    b.Property<string>("ScannerSerial")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<decimal?>("ScreenSizeInches")
                         .HasPrecision(4, 1)
@@ -219,6 +239,10 @@ namespace AssetHub.Api.Migrations
 
                     b.Property<string>("SerialNumber")
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("SimCarrier")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -240,6 +264,16 @@ namespace AssetHub.Api.Migrations
 
                     b.HasIndex("DeviceCode")
                         .IsUnique();
+
+                    b.HasIndex("ImeiSerial")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Devices_ImeiSerial")
+                        .HasFilter("[ImeiSerial] IS NOT NULL");
+
+                    b.HasIndex("PhoneNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Devices_PhoneNumber")
+                        .HasFilter("[PhoneNumber] IS NOT NULL");
 
                     b.HasIndex("SerialNumber")
                         .IsUnique()

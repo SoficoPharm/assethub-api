@@ -28,6 +28,16 @@ public class CreateDeviceRequest
     public string? ScreenSizeInches { get; set; }
     public bool Printer { get; set; }
     public bool Scanner { get; set; }
+    public bool Headphone { get; set; }
+    /// <summary>Accessory serials are kept only while the accessory is checked.</summary>
+    public string? PrinterSerial { get; set; }
+    public string? ScannerSerial { get; set; }
+    public string? HeadphoneSerial { get; set; }
+
+    /// <summary>SIM Line only.</summary>
+    public string? SimCarrier { get; set; }
+    /// <summary>SIM Line only. Spaces and dashes are removed before validation.</summary>
+    public string? PhoneNumber { get; set; }
 
     public string? Status { get; set; }
     public string? Notes { get; set; }

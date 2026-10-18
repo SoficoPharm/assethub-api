@@ -87,12 +87,12 @@ public class SerialNumberApiTests
     }
 
     [Fact]
-    public async Task Create_WithoutSerial_IsAllowedForManyBagsAndSimLines()
+    public async Task Create_WithoutSerial_IsAllowedForManyBags()
     {
         var client = await _factory.CreateClientAsync();
 
         var first = await CreateDeviceAsync(client, "No serial 1", "", "Bag");
-        var second = await CreateDeviceAsync(client, "No serial 2", "   ", "SIM Line");
+        var second = await CreateDeviceAsync(client, "No serial 2", "   ", "Bag");
 
         Assert.Null(await GetSerialAsync(client, first));
         Assert.Null(await GetSerialAsync(client, second));

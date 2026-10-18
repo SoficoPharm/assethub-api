@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Linq.Expressions;
 using AssetHub.Api.Data;
 using AssetHub.Api.Authorization;
 using AssetHub.Api.DTOs;
@@ -39,7 +40,7 @@ public class DevicesController : ControllerBase
                 device.Id,
                 name = device.DeviceName,
                 code = device.DeviceCode,
-                serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial,
+                serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
                 imeiSerial = device.ImeiSerial,
                 serialNumber = device.SerialNumber,
                 type = device.DeviceType,
@@ -57,12 +58,19 @@ public class DevicesController : ControllerBase
                 screenSizeInches = device.ScreenSizeInches,
                 printer = device.Printer,
                 scanner = device.Scanner,
+                headphone = device.Headphone,
+                printerSerial = device.PrinterSerial,
+                scannerSerial = device.ScannerSerial,
+                headphoneSerial = device.HeadphoneSerial,
+                simCarrier = device.SimCarrier,
+                phoneNumber = device.PhoneNumber,
                 status = device.Status,
                 notes = device.Notes,
                 internalNotes = device.InternalNotes,
                 imageUrl = device.ImageUrl,
                 assignedUser = device.AssignedUser == null ? "—" : device.AssignedUser.FullName,
-                initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName)
+                initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName),
+                employeeId = device.AssignedUser == null ? null : device.AssignedUser.EmployeeId
             })
             .ToListAsync();
 
@@ -81,7 +89,7 @@ public class DevicesController : ControllerBase
                 device.Id,
                 name = device.DeviceName,
                 code = device.DeviceCode,
-                serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial,
+                serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
                 imeiSerial = device.ImeiSerial,
                 serialNumber = device.SerialNumber,
                 type = device.DeviceType,
@@ -99,6 +107,12 @@ public class DevicesController : ControllerBase
                 screenSizeInches = device.ScreenSizeInches,
                 printer = device.Printer,
                 scanner = device.Scanner,
+                headphone = device.Headphone,
+                printerSerial = device.PrinterSerial,
+                scannerSerial = device.ScannerSerial,
+                headphoneSerial = device.HeadphoneSerial,
+                simCarrier = device.SimCarrier,
+                phoneNumber = device.PhoneNumber,
                 imageUrl = device.ImageUrl
             })
             .ToListAsync();
@@ -122,7 +136,7 @@ public class DevicesController : ControllerBase
             device.Id,
             name = device.DeviceName,
             code = device.DeviceCode,
-            serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial,
+            serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
             imeiSerial = device.ImeiSerial,
             serialNumber = device.SerialNumber,
             type = device.DeviceType,
@@ -140,12 +154,19 @@ public class DevicesController : ControllerBase
             screenSizeInches = device.ScreenSizeInches,
             printer = device.Printer,
             scanner = device.Scanner,
+            headphone = device.Headphone,
+            printerSerial = device.PrinterSerial,
+            scannerSerial = device.ScannerSerial,
+            headphoneSerial = device.HeadphoneSerial,
+            simCarrier = device.SimCarrier,
+            phoneNumber = device.PhoneNumber,
             status = device.Status,
             notes = device.Notes,
             internalNotes = device.InternalNotes,
             imageUrl = device.ImageUrl,
             assignedUser = device.AssignedUser == null ? "—" : device.AssignedUser.FullName,
-            initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName)
+            initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName),
+            employeeId = device.AssignedUser == null ? null : device.AssignedUser.EmployeeId
         });
     }
 
@@ -181,10 +202,7 @@ public class DevicesController : ControllerBase
     [RequestSizeLimit(25_000_000)]
     public async Task<IActionResult> CreateDevice([FromForm] CreateDeviceRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.DeviceName))
-            return BadRequest(new { message = "Device name is required" });
-
-        var fieldError = ValidateDeviceFields(request, out var screenSizeInches);
+        var fieldError = ValidateDevice(request, out var values);
         if (fieldError != null)
             return BadRequest(new { message = fieldError });
 
@@ -193,10 +211,9 @@ public class DevicesController : ControllerBase
         if (!DeviceStatuses.Editable.Contains(status))
             return BadRequest(new { message = $"Status must be one of: {string.Join(", ", DeviceStatuses.Editable)}. Use Assignments to assign a device." });
 
-        var serial = SerialNumbers.Normalize(request.SerialNumber);
-        var serialOwner = await FindSerialOwnerAsync(serial, excludeDeviceId: null);
-        if (serialOwner != null)
-            return SerialConflict(serial!, serialOwner);
+        var conflict = await FindUniqueConflictAsync(values, excludeDeviceId: null);
+        if (conflict != null)
+            return conflict;
 
         var imageUrl = await SaveDeviceImageAsync(request.ImageFile);
 
@@ -206,37 +223,17 @@ public class DevicesController : ControllerBase
         var device = new Device
         {
             DeviceCode = await CodeGenerator.NextAsync(_context.Devices.Select(x => x.DeviceCode), "DEV-", 4),
-            DeviceName = request.DeviceName.Trim(),
-            ImeiSerial = request.ImeiSerial?.Trim(),
-            SerialNumber = serial,
-            DeviceType = request.DeviceType?.Trim() ?? "",
-            Platform = string.IsNullOrWhiteSpace(request.Platform)
-                ? request.DeviceType?.Trim() ?? ""
-                : request.Platform.Trim(),
-            Brand = request.Brand?.Trim() ?? "",
-            Model = request.Model?.Trim() ?? "",
-            Ram = request.Ram?.Trim() ?? "",
-            Storage = request.Storage?.Trim() ?? "",
-            Storage1 = request.Storage1?.Trim(),
-            Storage2 = request.Storage2?.Trim(),
-            Cpu = request.Cpu?.Trim(),
-            Gpu = request.Gpu?.Trim(),
-            Screens = request.Screens,
-            ScreenSizeInches = screenSizeInches,
-            Printer = request.Printer,
-            Scanner = request.Scanner,
             Status = status,
-            Notes = request.Notes?.Trim() ?? "",
-            InternalNotes = request.InternalNotes?.Trim(),
             ImageUrl = imageUrl,
             CreatedAt = DateTime.UtcNow
         };
+        ApplyFields(device, request, values);
 
         _context.Devices.Add(device);
 
         _audit.Log(AuditActions.Create, $"{device.DeviceName} ({device.DeviceCode})", $"Added device {device.DeviceName}");
 
-        var raceConflict = await SaveCheckingSerialAsync(serial, excludeDeviceId: null);
+        var raceConflict = await SaveCheckingUniqueAsync(values, excludeDeviceId: null);
         if (raceConflict != null)
             return raceConflict;
 
@@ -261,17 +258,13 @@ public class DevicesController : ControllerBase
         if (device == null)
             return NotFound(new { message = "Device not found" });
 
-        if (string.IsNullOrWhiteSpace(request.DeviceName))
-            return BadRequest(new { message = "Device name is required" });
-
-        var fieldError = ValidateDeviceFields(request, out var screenSizeInches);
+        var fieldError = ValidateDevice(request, out var values);
         if (fieldError != null)
             return BadRequest(new { message = fieldError });
 
-        var serial = SerialNumbers.Normalize(request.SerialNumber);
-        var serialOwner = await FindSerialOwnerAsync(serial, excludeDeviceId: device.Id);
-        if (serialOwner != null)
-            return SerialConflict(serial!, serialOwner);
+        var conflict = await FindUniqueConflictAsync(values, excludeDeviceId: device.Id);
+        if (conflict != null)
+            return conflict;
 
         var status = string.IsNullOrWhiteSpace(request.Status) ? device.Status : request.Status.Trim();
         var statusError = await ApplyStatusChangeAsync(device, status);
@@ -280,27 +273,7 @@ public class DevicesController : ControllerBase
 
         var imageUrl = await SaveDeviceImageAsync(request.ImageFile);
 
-        device.DeviceName = request.DeviceName.Trim();
-        device.ImeiSerial = request.ImeiSerial?.Trim();
-        device.SerialNumber = serial;
-        device.DeviceType = request.DeviceType?.Trim() ?? "";
-        device.Platform = string.IsNullOrWhiteSpace(request.Platform)
-            ? request.DeviceType?.Trim() ?? ""
-            : request.Platform.Trim();
-        device.Brand = request.Brand?.Trim() ?? "";
-        device.Model = request.Model?.Trim() ?? "";
-        device.Ram = request.Ram?.Trim() ?? "";
-        device.Storage = request.Storage?.Trim() ?? "";
-        device.Storage1 = request.Storage1?.Trim();
-        device.Storage2 = request.Storage2?.Trim();
-        device.Cpu = request.Cpu?.Trim();
-        device.Gpu = request.Gpu?.Trim();
-        device.Screens = request.Screens;
-        device.ScreenSizeInches = screenSizeInches;
-        device.Printer = request.Printer;
-        device.Scanner = request.Scanner;
-        device.Notes = request.Notes?.Trim() ?? "";
-        device.InternalNotes = request.InternalNotes?.Trim();
+        ApplyFields(device, request, values);
 
         if (!string.IsNullOrWhiteSpace(imageUrl))
             device.ImageUrl = imageUrl;
@@ -309,7 +282,7 @@ public class DevicesController : ControllerBase
 
         _audit.Log(AuditActions.Update, $"{device.DeviceName} ({device.DeviceCode})", $"Updated device {device.DeviceName}");
 
-        var raceConflict = await SaveCheckingSerialAsync(serial, excludeDeviceId: device.Id);
+        var raceConflict = await SaveCheckingUniqueAsync(values, excludeDeviceId: device.Id);
         if (raceConflict != null)
             return raceConflict;
 
@@ -369,36 +342,112 @@ public class DevicesController : ControllerBase
     /// <summary>Device types (case-insensitive) that must have RAM, Storage and CPU.</summary>
     private static readonly string[] TypesRequiringHardware = { "Laptop", "Desktop" };
 
-    /// <summary>Device types (case-insensitive) that may be saved without a serial number.</summary>
-    private static readonly string[] TypesWithoutSerial = { "Bag", "SIM Line" };
+    /// <summary>Device types (case-insensitive) that may be saved without a serial number. A Mobile has an IMEI instead.</summary>
+    private static readonly string[] TypesWithoutSerial = { "Bag", DeviceIdentifiers.SimLineType, DeviceIdentifiers.MobileType };
 
     public const decimal MinScreenSizeInches = 7m;
     public const decimal MaxScreenSizeInches = 100m;
 
+    /// <summary>The normalized values of a request that passed <see cref="ValidateDevice"/>.</summary>
+    private sealed class DeviceValues
+    {
+        public string DeviceName { get; set; } = "";
+        public string DeviceType { get; set; } = "";
+        public bool IsSimLine { get; set; }
+        public string? Serial { get; set; }
+        public string? Imei { get; set; }
+        public string? SimCarrier { get; set; }
+        public string? PhoneNumber { get; set; }
+        public decimal? ScreenSizeInches { get; set; }
+        public string? PrinterSerial { get; set; }
+        public string? ScannerSerial { get; set; }
+        public string? HeadphoneSerial { get; set; }
+    }
+
+    /// <summary>"N/A" does not count as a value where a field is required.</summary>
+    private static bool IsMissing(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.Trim().Equals("N/A", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Field rules shared by create and update. Returns an error message, or null when valid.
+    /// - Device Name is required, except for a SIM Line, where it defaults to "{Carrier} - {PhoneNumber}".
     /// - Device Type is required.
-    /// - Serial Number is required except for Bag and SIM Line.
+    /// - SIM Line: Carrier (Vodafone, Orange, Etisalat, WE) and an Egyptian mobile number are required.
+    ///   It has no serial, IMEI, hardware, screen or accessories; those are stored empty.
+    /// - Mobile: Brand, Model and a 15-digit IMEI are required.
+    /// - Serial Number is required except for Bag, SIM Line and Mobile.
     /// - Laptop and Desktop need RAM, Storage and CPU; "N/A" does not count as filled for them.
     /// - Screen size, when given, is 7–100 inches with at most one decimal.
+    /// - An accessory serial is kept only while its accessory is checked.
     /// </summary>
-    private static string? ValidateDeviceFields(CreateDeviceRequest request, out decimal? screenSizeInches)
+    private static string? ValidateDevice(CreateDeviceRequest request, out DeviceValues values)
     {
-        screenSizeInches = null;
+        values = new DeviceValues();
 
         var type = request.DeviceType?.Trim() ?? "";
+        var isSimLine = DeviceIdentifiers.IsSimLine(type);
+
+        if (string.IsNullOrWhiteSpace(request.DeviceName) && !isSimLine)
+            return "Device name is required";
+
         if (type.Length == 0)
             return "Device type is required";
 
-        if (!TypesWithoutSerial.Contains(type, StringComparer.OrdinalIgnoreCase)
-            && SerialNumbers.Normalize(request.SerialNumber) == null)
+        values.DeviceType = type;
+        values.IsSimLine = isSimLine;
+
+        if (isSimLine)
+        {
+            if (string.IsNullOrWhiteSpace(request.SimCarrier))
+                return "Carrier is required for SIM Line devices";
+
+            var carrier = DeviceIdentifiers.CanonicalCarrier(request.SimCarrier);
+            if (carrier == null)
+                return $"Carrier must be one of: {string.Join(", ", DeviceIdentifiers.SimCarriers)}";
+
+            var phoneNumber = DeviceIdentifiers.NormalizePhoneNumber(request.PhoneNumber);
+            if (phoneNumber == null)
+                return "Phone number is required for SIM Line devices";
+
+            if (!DeviceIdentifiers.IsValidEgyptianMobile(phoneNumber))
+                return "Phone number must be a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015";
+
+            values.SimCarrier = carrier;
+            values.PhoneNumber = phoneNumber;
+            values.DeviceName = string.IsNullOrWhiteSpace(request.DeviceName)
+                ? $"{carrier} - {phoneNumber}"
+                : request.DeviceName.Trim();
+            return null;
+        }
+
+        values.DeviceName = request.DeviceName!.Trim();
+        values.Imei = DeviceIdentifiers.NormalizeImei(request.ImeiSerial);
+        values.Serial = SerialNumbers.Normalize(request.SerialNumber);
+
+        if (DeviceIdentifiers.IsMobile(type))
+        {
+            if (IsMissing(request.Brand))
+                return "Brand is required for Mobile devices";
+
+            if (IsMissing(request.Model))
+                return "Model is required for Mobile devices";
+
+            if (values.Imei == null)
+                return "IMEI is required for Mobile devices";
+
+            if (!DeviceIdentifiers.IsValidImei(values.Imei))
+                return "IMEI must be exactly 15 digits";
+        }
+        else if (values.Imei?.Length > DeviceIdentifiers.ImeiMaxLength)
+        {
+            return $"IMEI can be at most {DeviceIdentifiers.ImeiMaxLength} characters";
+        }
+
+        if (!TypesWithoutSerial.Contains(type, StringComparer.OrdinalIgnoreCase) && values.Serial == null)
             return $"Serial number is required for {type} devices";
 
         if (TypesRequiringHardware.Contains(type, StringComparer.OrdinalIgnoreCase))
         {
-            static bool IsMissing(string? value) =>
-                string.IsNullOrWhiteSpace(value) || value.Trim().Equals("N/A", StringComparison.OrdinalIgnoreCase);
-
             var missing = new List<string>();
             if (IsMissing(request.Ram)) missing.Add("RAM");
             if (IsMissing(request.Storage)) missing.Add("Storage");
@@ -408,7 +457,61 @@ public class DevicesController : ControllerBase
                 return $"RAM, Storage and CPU are required for {type} devices (N/A is not accepted). Missing: {string.Join(", ", missing)}.";
         }
 
-        return ParseScreenSize(request.ScreenSizeInches, out screenSizeInches);
+        var screenError = ParseScreenSize(request.ScreenSizeInches, out var screenSizeInches);
+        if (screenError != null)
+            return screenError;
+        values.ScreenSizeInches = screenSizeInches;
+
+        values.PrinterSerial = AccessorySerial(request.Printer, request.PrinterSerial);
+        values.ScannerSerial = AccessorySerial(request.Scanner, request.ScannerSerial);
+        values.HeadphoneSerial = AccessorySerial(request.Headphone, request.HeadphoneSerial);
+
+        foreach (var (accessory, serial) in new[] { ("Printer", values.PrinterSerial), ("Scanner", values.ScannerSerial), ("Headphone", values.HeadphoneSerial) })
+        {
+            if (serial?.Length > DeviceIdentifiers.AccessorySerialMaxLength)
+                return $"{accessory} serial number can be at most {DeviceIdentifiers.AccessorySerialMaxLength} characters";
+        }
+
+        return null;
+    }
+
+    /// <summary>Trimmed serial while the accessory is checked; otherwise (or when empty) null.</summary>
+    private static string? AccessorySerial(bool isChecked, string? serial) =>
+        isChecked && !string.IsNullOrWhiteSpace(serial) ? serial.Trim() : null;
+
+    /// <summary>Copies a validated request onto the device (create and update). Status and image are handled by the caller.</summary>
+    private static void ApplyFields(Device device, CreateDeviceRequest request, DeviceValues values)
+    {
+        var simLine = values.IsSimLine;
+
+        device.DeviceName = values.DeviceName;
+        device.DeviceType = values.DeviceType;
+        device.Platform = string.IsNullOrWhiteSpace(request.Platform) ? values.DeviceType : request.Platform.Trim();
+        device.SerialNumber = values.Serial;
+        device.ImeiSerial = values.Imei;
+        device.SimCarrier = values.SimCarrier;
+        device.PhoneNumber = values.PhoneNumber;
+
+        device.Brand = simLine ? "" : request.Brand?.Trim() ?? "";
+        device.Model = simLine ? "" : request.Model?.Trim() ?? "";
+        device.Ram = simLine ? "" : request.Ram?.Trim() ?? "";
+        device.Storage = simLine ? "" : request.Storage?.Trim() ?? "";
+        device.Storage1 = simLine ? null : request.Storage1?.Trim();
+        device.Storage2 = simLine ? null : request.Storage2?.Trim();
+        device.Cpu = simLine ? null : request.Cpu?.Trim();
+        device.Gpu = simLine ? null : request.Gpu?.Trim();
+        device.Screens = simLine ? null : request.Screens;
+        device.ScreenSizeInches = values.ScreenSizeInches;
+
+        device.Printer = !simLine && request.Printer;
+        device.Scanner = !simLine && request.Scanner;
+        device.Headphone = !simLine && request.Headphone;
+        device.PrinterSerial = values.PrinterSerial;
+        device.ScannerSerial = values.ScannerSerial;
+        device.HeadphoneSerial = values.HeadphoneSerial;
+
+        device.Notes = request.Notes?.Trim() ?? "";
+        device.InternalNotes = request.InternalNotes?.Trim();
     }
 
     /// <summary>
@@ -475,38 +578,65 @@ public class DevicesController : ControllerBase
     }
 
     /// <summary>The device that already uses <paramref name="serial"/> (normalized), other than the excluded one.</summary>
-    private Task<Device?> FindSerialOwnerAsync(string? serial, int? excludeDeviceId)
-    {
-        if (serial == null)
-            return Task.FromResult<Device?>(null);
+    private Task<Device?> FindSerialOwnerAsync(string? serial, int? excludeDeviceId) =>
+        serial == null
+            ? Task.FromResult<Device?>(null)
+            : FindOwnerAsync(x => x.SerialNumber == serial, excludeDeviceId);
 
-        return _context.Devices
+    private Task<Device?> FindOwnerAsync(Expression<Func<Device, bool>> match, int? excludeDeviceId) =>
+        _context.Devices
             .AsNoTracking()
-            .Where(x => x.SerialNumber == serial && (excludeDeviceId == null || x.Id != excludeDeviceId))
+            .Where(match)
+            .Where(x => excludeDeviceId == null || x.Id != excludeDeviceId)
             .FirstOrDefaultAsync();
-    }
-
-    private ConflictObjectResult SerialConflict(string serial, Device owner) =>
-        Conflict(new { message = SerialNumbers.ConflictMessage(serial, owner.DeviceCode, owner.DeviceName) });
 
     /// <summary>
-    /// Saves, turning a unique-index violation on the serial (two requests racing past the
-    /// pre-check) into the same 409 as the pre-check. Returns null on success.
+    /// 409 when another device already has this serial, IMEI or phone number (all normalized),
+    /// otherwise null.
     /// </summary>
-    private async Task<IActionResult?> SaveCheckingSerialAsync(string? serial, int? excludeDeviceId)
+    private async Task<IActionResult?> FindUniqueConflictAsync(DeviceValues values, int? excludeDeviceId)
+    {
+        var serialOwner = await FindSerialOwnerAsync(values.Serial, excludeDeviceId);
+        if (serialOwner != null)
+            return Conflict(new { message = SerialNumbers.ConflictMessage(values.Serial!, serialOwner.DeviceCode, serialOwner.DeviceName) });
+
+        if (values.Imei != null)
+        {
+            var imeiOwner = await FindOwnerAsync(x => x.ImeiSerial == values.Imei, excludeDeviceId);
+            if (imeiOwner != null)
+                return Conflict(new { message = DeviceIdentifiers.ImeiConflictMessage(values.Imei, imeiOwner.DeviceCode) });
+        }
+
+        if (values.PhoneNumber != null)
+        {
+            var phoneOwner = await FindOwnerAsync(x => x.PhoneNumber == values.PhoneNumber, excludeDeviceId);
+            if (phoneOwner != null)
+                return Conflict(new { message = DeviceIdentifiers.PhoneNumberConflictMessage(values.PhoneNumber, phoneOwner.DeviceCode) });
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Saves, turning a unique-index violation on the serial, IMEI or phone number (two requests
+    /// racing past the pre-check) into the same 409 as the pre-check. Returns null on success.
+    /// </summary>
+    private async Task<IActionResult?> SaveCheckingUniqueAsync(DeviceValues values, int? excludeDeviceId)
     {
         try
         {
             await _context.SaveChangesAsync();
             return null;
         }
-        catch (DbUpdateException ex) when (serial != null && SerialNumbers.IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (SerialNumbers.IsUniqueViolation(ex)
+                                           || DeviceIdentifiers.IsUniqueViolation(ex, DeviceIdentifiers.ImeiIndexName)
+                                           || DeviceIdentifiers.IsUniqueViolation(ex, DeviceIdentifiers.PhoneNumberIndexName))
         {
-            var owner = await FindSerialOwnerAsync(serial, excludeDeviceId);
-            if (owner == null)
+            var conflict = await FindUniqueConflictAsync(values, excludeDeviceId);
+            if (conflict == null)
                 throw;
 
-            return SerialConflict(serial, owner);
+            return conflict;
         }
     }
 
