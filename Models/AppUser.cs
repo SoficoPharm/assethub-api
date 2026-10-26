@@ -16,5 +16,8 @@ public class AppUser
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    public int? BranchId { get; set; }
+    public Branch? Branch { get; set; }
+
     public string UserDomain { get; set; } = string.Empty;
 }

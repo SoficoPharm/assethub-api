@@ -11,6 +11,7 @@ public static class AuditActions
     public const string Assign = "Assign";
     public const string Return = "Return";
     public const string Alert = "Alert";
+    public const string Restore = "Restore";
 }
 
 /// <summary>

@@ -49,5 +49,26 @@ public class Device
     public int? AssignedUserId { get; set; }
     public AppUser? AssignedUser { get; set; }
 
+    public int? BranchId { get; set; }
+    public Branch? Branch { get; set; }
+
+    /// <summary>Laptop/Desktop only, from the AssetHubScan.ps1 file (OsName can also be typed). Null when unknown.</summary>
+    public string? OsName { get; set; }
+    public string? OsVersion { get; set; }
+    public string? OsBuild { get; set; }
+    public string? TpmVersion { get; set; }
+    public bool? SecureBoot { get; set; }
+    /// <summary>TPM 2.0, Secure Boot, 64-bit, 4 GB RAM and 64 GB disk, as computed by the scan script.</summary>
+    public bool? Win11Ready { get; set; }
+    public DateTime? LastScanAt { get; set; }
+
+    /// <summary>
+    /// Soft delete: deleted devices are hidden by a global query filter (AppDbContext) but keep
+    /// their history, and their serial, IMEI, phone number and code stay taken.
+    /// </summary>
+    public bool IsDeleted { get; set; }
+    public DateTime? DeletedAt { get; set; }
+    public string? DeletedBy { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

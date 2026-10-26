@@ -20,6 +20,7 @@ public class AppDbContext : DbContext
     public DbSet<DeviceType> DeviceTypes { get; set; }
     public DbSet<SystemUser> SystemUsers { get; set; }
     public DbSet<SimPlan> SimPlans => Set<SimPlan>();
+    public DbSet<Branch> Branches => Set<Branch>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Device>()
@@ -83,6 +84,43 @@ public class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(x => x.SimPlanId)
             .OnDelete(DeleteBehavior.NoAction);
+
+        // Soft delete: deleted devices are hidden from every query (lists, dashboard, reports,
+        // assign, plan and branch counts). Code that must see them (unique checks, code
+        // generation, restore, history) uses IgnoreQueryFilters(). The unique indexes above are
+        // not filtered on IsDeleted, so a deleted device keeps its serial, IMEI and phone number.
+        modelBuilder.Entity<Device>(device =>
+        {
+            device.HasQueryFilter(x => !x.IsDeleted);
+            device.Property(x => x.DeletedBy).HasMaxLength(200);
+
+            device.Property(x => x.OsName).HasMaxLength(200);
+            device.Property(x => x.OsVersion).HasMaxLength(50);
+            device.Property(x => x.OsBuild).HasMaxLength(50);
+            device.Property(x => x.TpmVersion).HasMaxLength(50);
+
+            device.HasOne(x => x.Branch)
+                .WithMany()
+                .HasForeignKey(x => x.BranchId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<AppUser>()
+            .HasOne(x => x.Branch)
+            .WithMany()
+            .HasForeignKey(x => x.BranchId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        // Branches: name and code unique (the collation is case-insensitive; codes are stored upper-case).
+        modelBuilder.Entity<Branch>(branch =>
+        {
+            branch.Property(x => x.Name).HasMaxLength(Branch.NameMaxLength);
+            branch.Property(x => x.Code).HasMaxLength(Branch.CodeMaxLength);
+            branch.Property(x => x.Address).HasMaxLength(Branch.AddressMaxLength);
+            branch.Property(x => x.IsActive).HasDefaultValue(true).HasSentinel(true);
+            branch.HasIndex(x => x.Name).IsUnique();
+            branch.HasIndex(x => x.Code).IsUnique();
+        });
 
         modelBuilder.Entity<SystemUser>()
             .HasIndex(x => x.UserName)

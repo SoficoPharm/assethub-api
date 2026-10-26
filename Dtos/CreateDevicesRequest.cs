@@ -41,6 +41,19 @@ public class CreateDeviceRequest
     /// <summary>SIM Line only; ignored for other types.</summary>
     public int? SimPlanId { get; set; }
 
+    /// <summary>Optional. Must be an active branch, except that a device keeps the branch it already has.</summary>
+    public int? BranchId { get; set; }
+
+    /// <summary>Laptop/Desktop only (cleared for other types). Filled by the JSON import; only OsName is typed.</summary>
+    public string? OsName { get; set; }
+    public string? OsVersion { get; set; }
+    public string? OsBuild { get; set; }
+    public string? TpmVersion { get; set; }
+    public bool? SecureBoot { get; set; }
+    public bool? Win11Ready { get; set; }
+    /// <summary>ISO 8601 text (the scan's scanDate); stored in UTC. A value without an offset is taken as UTC.</summary>
+    public string? LastScanAt { get; set; }
+
     public string? Status { get; set; }
     public string? Notes { get; set; }
     public string? InternalNotes { get; set; }

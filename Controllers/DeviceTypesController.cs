@@ -103,7 +103,9 @@ public class DeviceTypesController : ControllerBase
         item.Icon = string.IsNullOrWhiteSpace(dto.Icon) ? "📦" : dto.Icon.Trim();
         item.DevicesCount = dto.DevicesCount < 0 ? 0 : dto.DevicesCount;
 
+        // Deleted devices are renamed too, so a restored device keeps a current type name.
         var devices = await _context.Devices
+            .IgnoreQueryFilters()
             .Where(d => d.DeviceType == oldName)
             .ToListAsync();
 

@@ -19,4 +19,6 @@ public class CreateUserRequest
     public string? ImageUrl { get; set; }
     public IFormFile? ImageFile { get; set; }
     public string? UserDomain { get; set; }
+    /// <summary>Optional. Must be an active branch, except that an employee keeps the branch they already have.</summary>
+    public int? BranchId { get; set; }
 }

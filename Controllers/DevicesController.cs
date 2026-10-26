@@ -20,60 +20,93 @@ public class DevicesController : ControllerBase
     private readonly AppDbContext _context;
     private readonly AuditService _audit;
     private readonly IWebHostEnvironment _environment;
+    private readonly ICurrentUser _currentUser;
 
-    public DevicesController(AppDbContext context, IWebHostEnvironment environment, AuditService audit)
+    public DevicesController(AppDbContext context, IWebHostEnvironment environment, AuditService audit, ICurrentUser currentUser)
     {
         _context = context;
         _audit = audit;
         _environment = environment;
+        _currentUser = currentUser;
     }
 
-    [HttpGet]
-    public async Task<IActionResult> GetDevices()
+    /// <summary>
+    /// The shape shared by GET /api/Devices, /available and /by-code. GetInitials runs on the
+    /// client, which EF allows in the final projection.
+    /// </summary>
+    private static readonly Expression<Func<Device, DeviceListItemDto>> ToListItem = device => new DeviceListItemDto
     {
-        var devices = await _context.Devices
-            .AsNoTracking()
-            .Include(x => x.AssignedUser)
-            .OrderByDescending(x => x.Id)
-            .Select(device => new
-            {
-                device.Id,
-                name = device.DeviceName,
-                code = device.DeviceCode,
-                serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
-                imeiSerial = device.ImeiSerial,
-                serialNumber = device.SerialNumber,
-                type = device.DeviceType,
-                platform = device.Platform,
-                brand = device.Brand,
-                model = device.Model,
-                ram = device.Ram,
-                storage = device.Storage,
-                storage1 = device.Storage1,
-                storage2 = device.Storage2,
-                cpu = device.Cpu,
-                gpu = device.Gpu,
-                screens = device.Screens,
+        Id = device.Id,
+        Name = device.DeviceName,
+        Code = device.DeviceCode,
+        Serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
+        ImeiSerial = device.ImeiSerial,
+        SerialNumber = device.SerialNumber,
+        Type = device.DeviceType,
+        Platform = device.Platform,
+        Brand = device.Brand,
+        Model = device.Model,
+        Ram = device.Ram,
+        Storage = device.Storage,
+        Storage1 = device.Storage1,
+        Storage2 = device.Storage2,
+        Cpu = device.Cpu,
+        Gpu = device.Gpu,
+        Screens = device.Screens,
 
-                screenSizeInches = device.ScreenSizeInches,
-                printer = device.Printer,
-                scanner = device.Scanner,
-                headphone = device.Headphone,
-                printerSerial = device.PrinterSerial,
-                scannerSerial = device.ScannerSerial,
-                headphoneSerial = device.HeadphoneSerial,
-                simCarrier = device.SimCarrier,
-                phoneNumber = device.PhoneNumber,
-                simPlanId = device.SimPlanId,
-                simPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
-                status = device.Status,
-                notes = device.Notes,
-                internalNotes = device.InternalNotes,
-                imageUrl = device.ImageUrl,
-                assignedUser = device.AssignedUser == null ? "—" : device.AssignedUser.FullName,
-                initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName),
-                employeeId = device.AssignedUser == null ? null : device.AssignedUser.EmployeeId
-            })
+        ScreenSizeInches = device.ScreenSizeInches,
+        Printer = device.Printer,
+        Scanner = device.Scanner,
+        Headphone = device.Headphone,
+        PrinterSerial = device.PrinterSerial,
+        ScannerSerial = device.ScannerSerial,
+        HeadphoneSerial = device.HeadphoneSerial,
+        SimCarrier = device.SimCarrier,
+        PhoneNumber = device.PhoneNumber,
+        SimPlanId = device.SimPlanId,
+        SimPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
+        BranchId = device.BranchId,
+        BranchName = device.Branch == null ? null : device.Branch.Name,
+        BranchCode = device.Branch == null ? null : device.Branch.Code,
+        OsName = device.OsName,
+        OsVersion = device.OsVersion,
+        OsBuild = device.OsBuild,
+        TpmVersion = device.TpmVersion,
+        SecureBoot = device.SecureBoot,
+        Win11Ready = device.Win11Ready,
+        LastScanAt = device.LastScanAt,
+        Status = device.Status,
+        Notes = device.Notes,
+        InternalNotes = device.InternalNotes,
+        ImageUrl = device.ImageUrl,
+        AssignedUser = device.AssignedUser == null ? "—" : device.AssignedUser.FullName,
+        Initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName),
+        EmployeeId = device.AssignedUser == null ? null : device.AssignedUser.EmployeeId,
+        IsDeleted = device.IsDeleted,
+        DeletedAt = device.DeletedAt,
+        DeletedBy = device.DeletedBy
+    };
+
+    /// <summary>
+    /// Deleted devices are hidden. A SuperAdmin can list them too with ?includeDeleted=true
+    /// (the "Show deleted" toggle); anyone else gets 403 for that.
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> GetDevices([FromQuery] bool includeDeleted = false)
+    {
+        var query = _context.Devices.AsNoTracking();
+
+        if (includeDeleted)
+        {
+            if (!User.IsInRole(Roles.SuperAdmin))
+                return Forbid();
+
+            query = query.IgnoreQueryFilters();
+        }
+
+        var devices = await query
+            .OrderByDescending(x => x.Id)
+            .Select(ToListItem)
             .ToListAsync();
 
         return Ok(devices);
@@ -86,39 +119,7 @@ public class DevicesController : ControllerBase
             .AsNoTracking()
             .Where(x => x.Status == DeviceStatuses.Available)
             .OrderBy(x => x.DeviceName)
-            .Select(device => new
-            {
-                device.Id,
-                name = device.DeviceName,
-                code = device.DeviceCode,
-                serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
-                imeiSerial = device.ImeiSerial,
-                serialNumber = device.SerialNumber,
-                type = device.DeviceType,
-                model = device.Model,
-                platform = device.Platform,
-                brand = device.Brand,
-                ram = device.Ram,
-                storage = device.Storage,
-                storage1 = device.Storage1,
-                storage2 = device.Storage2,
-                cpu = device.Cpu,
-                gpu = device.Gpu,
-                screens = device.Screens,
-
-                screenSizeInches = device.ScreenSizeInches,
-                printer = device.Printer,
-                scanner = device.Scanner,
-                headphone = device.Headphone,
-                printerSerial = device.PrinterSerial,
-                scannerSerial = device.ScannerSerial,
-                headphoneSerial = device.HeadphoneSerial,
-                simCarrier = device.SimCarrier,
-                phoneNumber = device.PhoneNumber,
-                simPlanId = device.SimPlanId,
-                simPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
-                imageUrl = device.ImageUrl
-            })
+            .Select(ToListItem)
             .ToListAsync();
 
         return Ok(devices);
@@ -129,52 +130,14 @@ public class DevicesController : ControllerBase
     {
         var device = await _context.Devices
             .AsNoTracking()
-            .Include(x => x.AssignedUser)
-            .Include(x => x.SimPlan)
-            .FirstOrDefaultAsync(x => x.DeviceCode == code);
+            .Where(x => x.DeviceCode == code)
+            .Select(ToListItem)
+            .FirstOrDefaultAsync();
 
         if (device == null)
             return NotFound(new { message = "Device not found" });
 
-        return Ok(new
-        {
-            device.Id,
-            name = device.DeviceName,
-            code = device.DeviceCode,
-            serial = !string.IsNullOrWhiteSpace(device.SerialNumber) ? device.SerialNumber : device.ImeiSerial ?? device.PhoneNumber,
-            imeiSerial = device.ImeiSerial,
-            serialNumber = device.SerialNumber,
-            type = device.DeviceType,
-            platform = device.Platform,
-            brand = device.Brand,
-            model = device.Model,
-            ram = device.Ram,
-            storage = device.Storage,
-            storage1 = device.Storage1,
-            storage2 = device.Storage2,
-            cpu = device.Cpu,
-            gpu = device.Gpu,
-            screens = device.Screens,
-
-            screenSizeInches = device.ScreenSizeInches,
-            printer = device.Printer,
-            scanner = device.Scanner,
-            headphone = device.Headphone,
-            printerSerial = device.PrinterSerial,
-            scannerSerial = device.ScannerSerial,
-            headphoneSerial = device.HeadphoneSerial,
-            simCarrier = device.SimCarrier,
-            phoneNumber = device.PhoneNumber,
-            simPlanId = device.SimPlanId,
-            simPlanName = device.SimPlan == null ? null : device.SimPlan.Name,
-            status = device.Status,
-            notes = device.Notes,
-            internalNotes = device.InternalNotes,
-            imageUrl = device.ImageUrl,
-            assignedUser = device.AssignedUser == null ? "—" : device.AssignedUser.FullName,
-            initials = device.AssignedUser == null ? "" : GetInitials(device.AssignedUser.FullName),
-            employeeId = device.AssignedUser == null ? null : device.AssignedUser.EmployeeId
-        });
+        return Ok(device);
     }
 
     /// <summary>Lets the add/edit forms warn about a duplicate serial before saving.</summary>
@@ -199,7 +162,9 @@ public class DevicesController : ControllerBase
         {
             exists = owner != null,
             deviceCode = owner?.DeviceCode,
-            deviceName = owner?.DeviceName
+            deviceName = owner?.DeviceName,
+            // A deleted device keeps its serial; the form says it can be restored.
+            isDeleted = owner?.IsDeleted ?? false
         });
     }
 
@@ -210,7 +175,8 @@ public class DevicesController : ControllerBase
     public async Task<IActionResult> CreateDevice([FromForm] CreateDeviceRequest request)
     {
         var fieldError = ValidateDevice(request, out var values)
-                         ?? await ValidateSimPlanAsync(request, values, currentPlanId: null);
+                         ?? await ValidateSimPlanAsync(request, values, currentPlanId: null)
+                         ?? await BranchRules.ValidateAsync(_context, request.BranchId, currentBranchId: null);
         if (fieldError != null)
             return BadRequest(new { message = fieldError });
 
@@ -230,7 +196,8 @@ public class DevicesController : ControllerBase
 
         var device = new Device
         {
-            DeviceCode = await CodeGenerator.NextAsync(_context.Devices.Select(x => x.DeviceCode), "DEV-", 4),
+            // Deleted devices keep their codes, so they count when picking the next one.
+            DeviceCode = await CodeGenerator.NextAsync(_context.Devices.IgnoreQueryFilters().Select(x => x.DeviceCode), "DEV-", 4),
             Status = status,
             ImageUrl = imageUrl,
             CreatedAt = DateTime.UtcNow
@@ -267,7 +234,8 @@ public class DevicesController : ControllerBase
             return NotFound(new { message = "Device not found" });
 
         var fieldError = ValidateDevice(request, out var values)
-                         ?? await ValidateSimPlanAsync(request, values, currentPlanId: device.SimPlanId);
+                         ?? await ValidateSimPlanAsync(request, values, currentPlanId: device.SimPlanId)
+                         ?? await BranchRules.ValidateAsync(_context, request.BranchId, currentBranchId: device.BranchId);
         if (fieldError != null)
             return BadRequest(new { message = fieldError });
 
@@ -327,25 +295,152 @@ public class DevicesController : ControllerBase
         return Ok(new { message = "Device status updated successfully" });
     }
 
+    /// <summary>
+    /// Soft delete: the device is hidden everywhere but keeps its history, and its serial, IMEI,
+    /// phone number and code stay taken. Refused (409) while the device is assigned.
+    /// </summary>
     [Authorize(Policy = Policies.CanDelete)]
     [HttpDelete("by-code/{code}")]
     public async Task<IActionResult> DeleteDeviceByCode(string code)
     {
-        var device = await _context.Devices.FirstOrDefaultAsync(x => x.DeviceCode == code);
+        var device = await _context.Devices
+            .Include(x => x.AssignedUser)
+            .FirstOrDefaultAsync(x => x.DeviceCode == code);
 
         if (device == null)
             return NotFound(new { message = "Device not found" });
 
-        if (await _context.Assignments.AnyAsync(x => x.DeviceId == device.Id))
-            return Conflict(new { message = "This device has assignment history and cannot be deleted. Set its status to Inactive instead." });
+        var refusal = await DeleteRefusalAsync(device);
+        if (refusal != null)
+            return Conflict(new { message = $"This device is {refusal}" });
 
-        _context.Devices.Remove(device);
-
-        _audit.Log(AuditActions.Delete, $"{device.DeviceName} ({device.DeviceCode})", $"Deleted device {device.DeviceName}");
-
+        SoftDelete(device);
         await _context.SaveChangesAsync();
 
         return Ok(new { message = "Device deleted successfully" });
+    }
+
+    public const int BulkDeleteMaxDevices = 500;
+
+    /// <summary>
+    /// Soft-deletes each device on its own (one save and one audit entry per device), so one
+    /// refused device does not stop the others. Returns what happened to every code.
+    /// </summary>
+    [Authorize(Policy = Policies.CanDelete)]
+    [HttpPost("bulk-delete")]
+    public async Task<IActionResult> BulkDelete([FromBody] BulkDeleteDevicesRequest request)
+    {
+        var codes = (request.Codes ?? new List<string>())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (codes.Count == 0)
+            return BadRequest(new { message = "Select at least one device" });
+
+        if (codes.Count > BulkDeleteMaxDevices)
+            return BadRequest(new { message = $"At most {BulkDeleteMaxDevices} devices can be deleted at once" });
+
+        var response = new BulkDeleteResponseDto();
+
+        foreach (var code in codes)
+        {
+            var device = await _context.Devices
+                .IgnoreQueryFilters()
+                .Include(x => x.AssignedUser)
+                .FirstOrDefaultAsync(x => x.DeviceCode == code);
+
+            var result = new BulkDeleteResultDto { Code = device?.DeviceCode ?? code, Name = device?.DeviceName };
+
+            var reason = device == null ? "Device not found"
+                : device.IsDeleted ? "Already deleted"
+                : await DeleteRefusalAsync(device) is { } refusal ? $"{device.DeviceCode} is {refusal}"
+                : null;
+
+            if (reason == null)
+            {
+                SoftDelete(device!);
+                await _context.SaveChangesAsync();
+                result.Outcome = BulkDeleteOutcomes.Deleted;
+                response.Deleted++;
+            }
+            else
+            {
+                result.Outcome = BulkDeleteOutcomes.Skipped;
+                result.Reason = reason;
+                response.Skipped++;
+            }
+
+            response.Results.Add(result);
+        }
+
+        return Ok(response);
+    }
+
+    /// <summary>SuperAdmin only: brings a deleted device back, exactly as it was.</summary>
+    [Authorize(Policy = Policies.RequireSuperAdmin)]
+    [HttpPut("by-code/{code}/restore")]
+    public async Task<IActionResult> RestoreDevice(string code)
+    {
+        var device = await _context.Devices
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(x => x.DeviceCode == code);
+
+        if (device == null)
+            return NotFound(new { message = "Device not found" });
+
+        if (!device.IsDeleted)
+            return BadRequest(new { message = "This device is not deleted" });
+
+        device.IsDeleted = false;
+        device.DeletedAt = null;
+        device.DeletedBy = null;
+
+        _audit.Log(AuditActions.Restore, $"{device.DeviceName} ({device.DeviceCode})", $"Restored device {device.DeviceName}");
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new { message = "Device restored successfully" });
+    }
+
+    /// <summary>
+    /// Why the device can't be deleted, completing "This device is ..." (e.g. "assigned to Ahmed.
+    /// Return it from Ahmed first."), or null when it can.
+    /// </summary>
+    private async Task<string?> DeleteRefusalAsync(Device device)
+    {
+        var assigned = device.Status == DeviceStatuses.Assigned
+                       || device.AssignedUserId != null
+                       || await _context.Assignments.AnyAsync(x => x.DeviceId == device.Id && x.Status == AssignmentStatuses.Active);
+
+        if (!assigned)
+            return null;
+
+        var employee = device.AssignedUser?.FullName;
+        if (employee == null)
+        {
+            employee = await _context.Assignments
+                .Where(x => x.DeviceId == device.Id && x.Status == AssignmentStatuses.Active)
+                .Select(x => x.User.FullName)
+                .FirstOrDefaultAsync();
+        }
+
+        return employee == null
+            ? "assigned. Return it first."
+            : $"assigned to {employee}. Return it from {employee} first.";
+    }
+
+    /// <summary>Marks the device deleted (who and when from the token) and adds the audit entry; the caller saves.</summary>
+    private void SoftDelete(Device device)
+    {
+        device.IsDeleted = true;
+        device.DeletedAt = DateTime.UtcNow;
+        // DeletedBy is nvarchar(200).
+        var deletedBy = _currentUser.DisplayName;
+        device.DeletedBy = deletedBy.Length > 200 ? deletedBy[..200] : deletedBy;
+
+        _audit.Log(AuditActions.Delete, $"{device.DeviceName} ({device.DeviceCode})", $"Deleted device {device.DeviceName}");
     }
 
     /// <summary>Device types (case-insensitive) that must have RAM, Storage and CPU.</summary>
@@ -380,6 +475,53 @@ public class DevicesController : ControllerBase
         public string? PrinterSerial { get; set; }
         public string? ScannerSerial { get; set; }
         public string? HeadphoneSerial { get; set; }
+        /// <summary>Laptop/Desktop only; null for every other type.</summary>
+        public string? OsName { get; set; }
+        public string? OsVersion { get; set; }
+        public string? OsBuild { get; set; }
+        public string? TpmVersion { get; set; }
+        public bool? SecureBoot { get; set; }
+        public bool? Win11Ready { get; set; }
+        public DateTime? LastScanAt { get; set; }
+    }
+
+    /// <summary>
+    /// The operating system fields of a Laptop/Desktop (from the scan file). Text is trimmed, and
+    /// empty or "Unknown" is stored as null. Returns an error message, or null when valid.
+    /// </summary>
+    private static string? ReadOsInfo(CreateDeviceRequest request, DeviceValues values)
+    {
+        static string? Clean(string? text)
+        {
+            var trimmed = text?.Trim();
+            return string.IsNullOrEmpty(trimmed) || trimmed.Equals(OsInfo.Unknown, StringComparison.OrdinalIgnoreCase) ? null : trimmed;
+        }
+
+        values.OsName = Clean(request.OsName);
+        values.OsVersion = Clean(request.OsVersion);
+        values.OsBuild = Clean(request.OsBuild);
+        values.TpmVersion = Clean(request.TpmVersion);
+        values.SecureBoot = request.SecureBoot;
+        values.Win11Ready = request.Win11Ready;
+
+        if (values.OsName?.Length > OsInfo.OsNameMaxLength)
+            return $"OS name can be at most {OsInfo.OsNameMaxLength} characters";
+
+        foreach (var (field, value) in new[] { ("OS version", values.OsVersion), ("OS build", values.OsBuild), ("TPM version", values.TpmVersion) })
+        {
+            if (value?.Length > OsInfo.OsFieldMaxLength)
+                return $"{field} can be at most {OsInfo.OsFieldMaxLength} characters";
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.LastScanAt))
+        {
+            if (!DateTimeOffset.TryParse(request.LastScanAt.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var scannedAt))
+                return "Last scan date must be a date and time, e.g. 2026-10-26T09:30:00Z";
+
+            values.LastScanAt = scannedAt.UtcDateTime;
+        }
+
+        return null;
     }
 
     /// <summary>"N/A" does not count as a value where a field is required.</summary>
@@ -504,6 +646,10 @@ public class DevicesController : ControllerBase
 
             if (missing.Count > 0)
                 return $"RAM, Storage and CPU are required for {type} devices (N/A is not accepted). Missing: {string.Join(", ", missing)}.";
+
+            var osError = ReadOsInfo(request, values);
+            if (osError != null)
+                return osError;
         }
 
         var screenError = ParseScreenSize(request.ScreenSizeInches, out var screenSizeInches);
@@ -586,6 +732,16 @@ public class DevicesController : ControllerBase
         device.ScannerSerial = values.ScannerSerial;
         device.HeadphoneSerial = values.HeadphoneSerial;
 
+        device.BranchId = request.BranchId;
+
+        device.OsName = values.OsName;
+        device.OsVersion = values.OsVersion;
+        device.OsBuild = values.OsBuild;
+        device.TpmVersion = values.TpmVersion;
+        device.SecureBoot = values.SecureBoot;
+        device.Win11Ready = values.Win11Ready;
+        device.LastScanAt = values.LastScanAt;
+
         device.Notes = request.Notes?.Trim() ?? "";
         device.InternalNotes = request.InternalNotes?.Trim();
     }
@@ -659,8 +815,10 @@ public class DevicesController : ControllerBase
             ? Task.FromResult<Device?>(null)
             : FindOwnerAsync(x => x.SerialNumber == serial, excludeDeviceId);
 
+    /// <summary>Deleted devices included: they keep their serial, IMEI and phone number.</summary>
     private Task<Device?> FindOwnerAsync(Expression<Func<Device, bool>> match, int? excludeDeviceId) =>
         _context.Devices
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(match)
             .Where(x => excludeDeviceId == null || x.Id != excludeDeviceId)
@@ -674,24 +832,32 @@ public class DevicesController : ControllerBase
     {
         var serialOwner = await FindSerialOwnerAsync(values.Serial, excludeDeviceId);
         if (serialOwner != null)
-            return Conflict(new { message = SerialNumbers.ConflictMessage(values.Serial!, serialOwner.DeviceCode, serialOwner.DeviceName) });
+            return OwnerConflict(SerialNumbers.ConflictMessage(values.Serial!, serialOwner.DeviceCode, serialOwner.DeviceName), serialOwner);
 
         if (values.Imei != null)
         {
             var imeiOwner = await FindOwnerAsync(x => x.ImeiSerial == values.Imei, excludeDeviceId);
             if (imeiOwner != null)
-                return Conflict(new { message = DeviceIdentifiers.ImeiConflictMessage(values.Imei, imeiOwner.DeviceCode) });
+                return OwnerConflict(DeviceIdentifiers.ImeiConflictMessage(values.Imei, imeiOwner.DeviceCode), imeiOwner);
         }
 
         if (values.PhoneNumber != null)
         {
             var phoneOwner = await FindOwnerAsync(x => x.PhoneNumber == values.PhoneNumber, excludeDeviceId);
             if (phoneOwner != null)
-                return Conflict(new { message = DeviceIdentifiers.PhoneNumberConflictMessage(values.PhoneNumber, phoneOwner.DeviceCode) });
+                return OwnerConflict(DeviceIdentifiers.PhoneNumberConflictMessage(values.PhoneNumber, phoneOwner.DeviceCode), phoneOwner);
         }
 
         return null;
     }
+
+    /// <summary>The 409 for a taken identifier; when the owner is deleted, says so and that it can be restored.</summary>
+    private ConflictObjectResult OwnerConflict(string message, Device owner) =>
+        Conflict(new { message = owner.IsDeleted ? DeletedOwnerMessage(message) : message });
+
+    /// <summary>"... already exists on DEV-0007, a deleted device. A SuperAdmin can restore it from Devices → Show deleted."</summary>
+    public static string DeletedOwnerMessage(string message) =>
+        $"{message}, a deleted device. A SuperAdmin can restore it from Devices → Show deleted.";
 
     /// <summary>
     /// Saves, turning a unique-index violation on the serial, IMEI or phone number (two requests

@@ -1,5 +1,6 @@
 ﻿using AssetHub.Api.Data;
 using AssetHub.Api.Models;
+using AssetHub.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,15 +19,16 @@ public class DashboardController : ControllerBase
         _context = context;
     }
 
+    /// <summary>?branchId= limits the counts to one branch (0 = devices and employees with no branch).</summary>
     [HttpGet]
-    public async Task<IActionResult> GetDashboard()
+    public async Task<IActionResult> GetDashboard([FromQuery] int? branchId)
     {
-        var totalDevices = await _context.Devices
-            .AsNoTracking()
-            .CountAsync();
+        var devices = BranchFilter.Devices(_context.Devices.AsNoTracking(), branchId);
+        var employees = BranchFilter.Employees(_context.Users.AsNoTracking(), branchId);
 
-        var statusCounts = await _context.Devices
-            .AsNoTracking()
+        var totalDevices = await devices.CountAsync();
+
+        var statusCounts = await devices
             .GroupBy(x => x.Status)
             .Select(g => new
             {
@@ -47,12 +49,9 @@ public class DashboardController : ControllerBase
         var maintenance = GetStatusCount(DeviceStatuses.Maintenance);
         var inactiveLost = GetStatusCount(DeviceStatuses.Inactive, DeviceStatuses.Lost);
 
-        var totalUsers = await _context.Users
-            .AsNoTracking()
-            .CountAsync();
+        var totalUsers = await employees.CountAsync();
 
-        var devicesByType = await _context.Devices
-            .AsNoTracking()
+        var devicesByType = await devices
             .GroupBy(x => string.IsNullOrWhiteSpace(x.DeviceType) ? "N/A" : x.DeviceType)
             .Select(g => new
             {
@@ -61,8 +60,7 @@ public class DashboardController : ControllerBase
             })
             .ToListAsync();
 
-        var devicesByPlatform = await _context.Devices
-            .AsNoTracking()
+        var devicesByPlatform = await devices
             .GroupBy(x => string.IsNullOrWhiteSpace(x.Platform) ? "N/A" : x.Platform)
             .Select(g => new
             {

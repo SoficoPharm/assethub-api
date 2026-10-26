@@ -101,9 +101,9 @@ public class SimPlansController : ControllerBase
         // SIMs must stay on a plan of their own carrier.
         if (carrier != plan.Carrier)
         {
-            var used = await CountSimLinesAsync(id);
-            if (used > 0)
-                return Conflict(new { message = $"This plan is used by {used} SIM lines, so its carrier can't be changed." });
+            var used = await UsageAsync(id);
+            if (used != null)
+                return Conflict(new { message = $"This plan is used by {used}, so its carrier can't be changed." });
         }
 
         var oldName = plan.Name;
@@ -134,9 +134,9 @@ public class SimPlansController : ControllerBase
         if (plan == null)
             return NotFound(new { message = "SIM plan not found" });
 
-        var used = await CountSimLinesAsync(id);
-        if (used > 0)
-            return Conflict(new { message = $"This plan is used by {used} SIM lines. Deactivate it instead." });
+        var used = await UsageAsync(id);
+        if (used != null)
+            return Conflict(new { message = $"This plan is used by {used}. Deactivate it instead." });
 
         _context.SimPlans.Remove(plan);
 
@@ -205,8 +205,26 @@ public class SimPlansController : ControllerBase
     private ConflictObjectResult DuplicateName(string name, string carrier) =>
         Conflict(new { message = $"Plan {name} already exists for {carrier}" });
 
-    private Task<int> CountSimLinesAsync(int planId) =>
-        _context.Devices.CountAsync(x => x.SimPlanId == planId);
+    /// <summary>
+    /// "3 SIM lines" or "3 SIM lines (1 of them deleted)", or null when no device uses the plan.
+    /// Deleted devices keep their plan (and could be restored), so they count too.
+    /// </summary>
+    private async Task<string?> UsageAsync(int planId)
+    {
+        var counts = await _context.Devices
+            .IgnoreQueryFilters()
+            .Where(x => x.SimPlanId == planId)
+            .GroupBy(x => x.IsDeleted)
+            .Select(g => new { Deleted = g.Key, Count = g.Count() })
+            .ToListAsync();
+
+        var total = counts.Sum(x => x.Count);
+        if (total == 0)
+            return null;
+
+        var deleted = counts.Where(x => x.Deleted).Sum(x => x.Count);
+        return deleted == 0 ? $"{total} SIM lines" : $"{total} SIM lines ({deleted} of them deleted)";
+    }
 
     private IQueryable<SimPlanDto> ToDtos(IQueryable<SimPlan> plans) =>
         plans.Select(x => new SimPlanDto

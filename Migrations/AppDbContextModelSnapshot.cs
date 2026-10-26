@@ -30,6 +30,9 @@ namespace AssetHub.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -70,6 +73,8 @@ namespace AssetHub.Api.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.ToTable("Users");
                 });
@@ -143,6 +148,47 @@ namespace AssetHub.Api.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("AssetHub.Api.Models.Branch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Branches");
+                });
+
             modelBuilder.Entity("AssetHub.Api.Models.Device", b =>
                 {
                     b.Property<int>("Id")
@@ -154,6 +200,9 @@ namespace AssetHub.Api.Migrations
                     b.Property<int?>("AssignedUserId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Brand")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -163,6 +212,13 @@ namespace AssetHub.Api.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("DeviceCode")
                         .IsRequired()
@@ -196,6 +252,12 @@ namespace AssetHub.Api.Migrations
                     b.Property<string>("InternalNotes")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastScanAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Model")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -203,6 +265,18 @@ namespace AssetHub.Api.Migrations
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OsBuild")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("OsName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("OsVersion")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("PhoneNumber")
                         .HasMaxLength(20)
@@ -237,6 +311,9 @@ namespace AssetHub.Api.Migrations
                     b.Property<int?>("Screens")
                         .HasColumnType("int");
 
+                    b.Property<bool?>("SecureBoot")
+                        .HasColumnType("bit");
+
                     b.Property<string>("SerialNumber")
                         .HasColumnType("nvarchar(450)");
 
@@ -261,9 +338,18 @@ namespace AssetHub.Api.Migrations
                     b.Property<string>("Storage2")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("TpmVersion")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool?>("Win11Ready")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedUserId");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("DeviceCode")
                         .IsUnique();
@@ -425,6 +511,16 @@ namespace AssetHub.Api.Migrations
                     b.ToTable("DeviceTypes");
                 });
 
+            modelBuilder.Entity("AssetHub.Api.Models.AppUser", b =>
+                {
+                    b.HasOne("AssetHub.Api.Models.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Branch");
+                });
+
             modelBuilder.Entity("AssetHub.Api.Models.Assignment", b =>
                 {
                     b.HasOne("AssetHub.Api.Models.Device", "Device")
@@ -450,12 +546,19 @@ namespace AssetHub.Api.Migrations
                         .WithMany()
                         .HasForeignKey("AssignedUserId");
 
+                    b.HasOne("AssetHub.Api.Models.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("AssetHub.Api.Models.SimPlan", "SimPlan")
                         .WithMany()
                         .HasForeignKey("SimPlanId")
                         .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("AssignedUser");
+
+                    b.Navigation("Branch");
 
                     b.Navigation("SimPlan");
                 });

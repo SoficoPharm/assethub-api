@@ -45,6 +45,9 @@ public class UsersController : ControllerBase
                 imageUrl = user.ImageUrl,
                 userDomain = user.UserDomain,
                 isActive = user.IsActive,
+                branchId = user.BranchId,
+                branchName = user.Branch == null ? null : user.Branch.Name,
+                branchCode = user.Branch == null ? null : user.Branch.Code,
                 initials = GetInitials(user.FullName)
             })
             .ToListAsync();
@@ -57,6 +60,7 @@ public class UsersController : ControllerBase
     {
         var user = await _context.Users
             .AsNoTracking()
+            .Include(x => x.Branch)
             .FirstOrDefaultAsync(x => x.Id == id);
 
         if (user == null)
@@ -76,6 +80,9 @@ public class UsersController : ControllerBase
             imageUrl = user.ImageUrl,
             userDomain = user.UserDomain,
             isActive = user.IsActive,
+            branchId = user.BranchId,
+            branchName = user.Branch?.Name,
+            branchCode = user.Branch?.Code,
             initials = GetInitials(user.FullName)
         });
     }
@@ -85,6 +92,7 @@ public class UsersController : ControllerBase
     {
         var user = await _context.Users
             .AsNoTracking()
+            .Include(x => x.Branch)
             .FirstOrDefaultAsync(x => x.EmployeeId == employeeId);
 
         if (user == null)
@@ -104,6 +112,9 @@ public class UsersController : ControllerBase
             imageUrl = user.ImageUrl,
             userDomain = user.UserDomain,
             isActive = user.IsActive,
+            branchId = user.BranchId,
+            branchName = user.Branch?.Name,
+            branchCode = user.Branch?.Code,
             initials = GetInitials(user.FullName)
         });
     }
@@ -130,6 +141,10 @@ public class UsersController : ControllerBase
         if (await EmployeeIdTakenAsync(employeeId, excludeUserId: null))
             return EmployeeIdConflict(employeeId);
 
+        var branchError = await BranchRules.ValidateAsync(_context, request.BranchId, currentBranchId: null);
+        if (branchError != null)
+            return BadRequest(new { message = branchError });
+
         var imageUrl = await SaveUserImageAsync(request.ImageFile);
 
         if (string.IsNullOrWhiteSpace(imageUrl))
@@ -144,6 +159,7 @@ public class UsersController : ControllerBase
             Department = request.Department?.Trim() ?? "",
             JobTitle = request.JobTitle?.Trim() ?? "",
             UserDomain = request.UserDomain?.Trim() ?? "",
+            BranchId = request.BranchId,
             ImagesCount = imageUrl == null ? request.Images : 1,
             ImageUrl = imageUrl,
             IsActive = true,
@@ -192,6 +208,10 @@ public class UsersController : ControllerBase
         if (await EmployeeIdTakenAsync(employeeId, excludeUserId: id))
             return EmployeeIdConflict(employeeId);
 
+        var branchError = await BranchRules.ValidateAsync(_context, request.BranchId, currentBranchId: user.BranchId);
+        if (branchError != null)
+            return BadRequest(new { message = branchError });
+
         var imageUrl = await SaveUserImageAsync(request.ImageFile);
 
         user.FullName = request.FullName.Trim();
@@ -201,6 +221,7 @@ public class UsersController : ControllerBase
         user.Department = request.Department?.Trim() ?? "";
         user.JobTitle = request.JobTitle?.Trim() ?? "";
         user.UserDomain = request.UserDomain?.Trim() ?? "";
+        user.BranchId = request.BranchId;
 
         if (!string.IsNullOrWhiteSpace(imageUrl))
         {

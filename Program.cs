@@ -4,6 +4,7 @@ using AssetHub.Api.Infrastructure;
 using AssetHub.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Security.Claims;
@@ -15,6 +16,9 @@ builder.Services.AddControllers();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
+        // Deleted devices are filtered out on purpose; Assignment history queries use
+        // IgnoreQueryFilters() so their rows stay visible (see AppDbContext).
+        .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning))
 );
 
 builder.Services.AddHttpContextAccessor();

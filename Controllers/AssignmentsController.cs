@@ -27,7 +27,9 @@ public class AssignmentsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAssignments()
     {
+        // History is kept for deleted devices too.
         var rows = await _context.Assignments
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Include(x => x.User)
             .Include(x => x.Device)
@@ -42,6 +44,7 @@ public class AssignmentsController : ControllerBase
             initials = GetInitials(x.User.FullName),
             device = x.Device.DeviceName,
             model = x.Device.Model,
+            deviceDeleted = x.Device.IsDeleted,
             assignedDate = x.AssignedDate,
             returnedDate = x.ReturnedDate,
             status = x.Status
@@ -55,7 +58,8 @@ public class AssignmentsController : ControllerBase
     public async Task<IActionResult> AssignDevice([FromBody] AssignDeviceRequest request)
     {
         var user = await _context.Users.FindAsync(request.UserId);
-        var device = await _context.Devices.FindAsync(request.DeviceId);
+        // Deleted devices are filtered out, so they are "not found".
+        var device = await _context.Devices.FirstOrDefaultAsync(x => x.Id == request.DeviceId);
 
         if (user == null)
             return NotFound(new { message = "Employee not found" });
@@ -78,6 +82,15 @@ public class AssignmentsController : ControllerBase
         device.Status = DeviceStatuses.Assigned;
         device.AssignedUserId = user.Id;
 
+        // A device without a branch takes the employee's.
+        var branchNote = "";
+        if (device.BranchId == null && user.BranchId != null)
+        {
+            device.BranchId = user.BranchId;
+            var branchName = await _context.Branches.Where(x => x.Id == user.BranchId).Select(x => x.Name).FirstOrDefaultAsync();
+            branchNote = $" and set its branch to {branchName}";
+        }
+
         var assignment = new Assignment
         {
             AssignmentCode = await CodeGenerator.NextAsync(_context.Assignments.Select(x => x.AssignmentCode), "ASN-", 3),
@@ -89,7 +102,7 @@ public class AssignmentsController : ControllerBase
 
         _context.Assignments.Add(assignment);
 
-        _audit.Log(AuditActions.Assign, $"{user.FullName} ({user.EmployeeId})", $"Assigned {device.DeviceName} ({device.DeviceCode})");
+        _audit.Log(AuditActions.Assign, $"{user.FullName} ({user.EmployeeId})", $"Assigned {device.DeviceName} ({device.DeviceCode}){branchNote}");
 
         await _context.SaveChangesAsync();
 
